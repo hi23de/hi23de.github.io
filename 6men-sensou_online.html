@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>6面戦争 通信対戦版</title>
+<meta name="claude:search" content="6面戦争は王1枚と兵士5枚で戦う2人用のトランプ対戦ゲームです。1台の端末を交代で使って遊べます。濃紺の盤面に白いカードが並ぶ、スマホ向けのカードバトルです。">
+<style>
+:root{--bg:#10162a;--panel:#1a2340;--line:#34406b;--text:#f4f6ff;--muted:#aab4d8;--gold:#f2bd4b;--blue:#6ea8ff;--red:#c8243b;--ink:#161b2e;
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;overscroll-behavior:none;touch-action:manipulation}
+button{font:inherit;color:var(--text);background:#2b375f;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 14px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.primary{background:#2a62d6;border-color:#5a8cf0;font-weight:700}
+.danger{background:#8c2435;border-color:#d0566a}
+.hidden{display:none!important}
+#app{max-width:560px;margin:0 auto;height:100vh;height:100dvh;display:flex;flex-direction:column;padding:calc(6px + var(--st)) 8px calc(6px + var(--sb));gap:6px}
+header{display:flex;align-items:center;gap:6px}
+header h1{font-size:15px;margin:0;margin-right:auto;letter-spacing:.08em}
+header span{font-size:12px;color:var(--muted)}
+header button{min-height:36px;padding:4px 10px;font-size:12px}
+.side{flex:1;min-height:0;display:flex;flex-direction:column;gap:4px}
+.who{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.who b{color:var(--text)}
+.board{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,minmax(0,1fr));gap:6px}
+.slot{position:relative;min-height:0;padding:0;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;line-height:1.1}
+.face{background:#fbfaf6;color:var(--ink);border:2px solid #d8d5c8}
+.face.red{color:var(--red)}
+.back{background:repeating-linear-gradient(45deg,#26386f 0 6px,#2e437f 6px 12px);border:2px solid #7f95d6}
+.empty{background:transparent;border:2px dashed var(--line);color:var(--muted);font-size:12px}
+.king{box-shadow:0 0 0 3px var(--gold)}
+.rank{font-size:clamp(18px,4.2vh,34px);font-weight:800}
+.suit{font-size:clamp(16px,3.4vh,28px)}
+.tag{position:absolute;top:2px;left:5px;font-size:10px;opacity:.8}
+.mark{position:absolute;bottom:2px;right:5px;font-size:10px;font-weight:700}
+.face .mark{color:#8a6410}
+.peek{background:#c9d2ee}
+.target{outline:2px dashed var(--blue);outline-offset:1px}
+.sel{outline:4px solid var(--gold);outline-offset:0}
+#msg{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px;text-align:center;min-height:50px;display:flex;flex-direction:column;justify-content:center}
+#msg b{color:var(--gold)}
+#msg small{color:var(--muted)}
+#dock{display:flex;gap:8px;align-items:stretch;min-height:84px}
+#hand{width:64px;flex:none;border-radius:10px;padding-bottom:14px}
+#actions{flex:1;display:flex;flex-wrap:wrap;gap:6px;align-content:stretch}
+#actions button{flex:1 1 40%;font-size:14px}
+#actions p{margin:auto;font-size:13px;color:var(--muted);text-align:center}
+.overlay{position:fixed;inset:0;z-index:10;background:rgba(7,10,22,.8);display:flex;align-items:center;justify-content:center;padding:16px}
+.overlay.solid{background:var(--bg)}
+.dialog{width:min(480px,100%);max-height:90vh;max-height:90dvh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;line-height:1.6}
+.dialog h2{margin:0 0 8px;font-size:20px}
+.dialog h3{margin:12px 0 4px;font-size:14px;color:var(--gold)}
+.dialog p,.dialog li{font-size:14px;margin:6px 0}
+.dialog ul{padding-left:20px;margin:4px 0}
+.dialog>button,.stack button{width:100%;margin-top:10px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.cards .slot{height:100px}
+.mini{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.mini .slot{height:52px;min-height:0}
+.mini .rank,.mini .suit{font-size:15px}
+input{font:inherit;font-size:18px;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0d1224;color:var(--text);text-transform:uppercase;text-align:center;letter-spacing:.2em}
+.code{font-size:34px;font-weight:800;letter-spacing:.2em;text-align:center;color:var(--gold);user-select:all}
+.url{font-size:11px;word-break:break-all;user-select:all;color:var(--muted)}
+@media (min-width:900px){#app{max-width:640px}}
+@media (orientation:landscape) and (max-height:520px){
+  #app{max-width:none;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr auto}
+  header{grid-column:1/-1}#opp{grid-column:1;grid-row:2}#me{grid-column:2;grid-row:2}
+  #msg{grid-column:1;grid-row:3}#dock{grid-column:2;grid-row:3}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>6面戦争</h1>
+    <span id="link" role="status"></span>
+    <span id="counts"></span>
+    <button id="discardBtn">捨て札</button>
+    <button id="menuBtn">メニュー</button>
+  </header>
+  <section class="side" id="opp"><div class="who" id="oppWho"></div><div class="board" id="oppBoard"></div></section>
+  <div id="msg" role="status"></div>
+  <section class="side" id="me"><div class="who" id="meWho"></div><div class="board" id="meBoard"></div></section>
+  <div id="dock"><button id="hand" aria-label="手札"></button><div id="actions"></div></div>
+</div>
+<div class="overlay solid" id="overlay"><div class="dialog" id="dialog"></div></div>
+
+<script id="engine">
+'use strict';
+/* ルール処理。画面にも通信にも依存しない。 */
+const Engine = (() => {
+  const RANKS = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
+  const SUITS = ['♠','♥','♦','♣'];
+  const LOW = RANKS.slice(0, 9);
+  const NAMES = ['プレイヤーA','プレイヤーB'];
+  const kingStrength = r => ({J:11,Q:12,K:13,A:14}[r] || Number(r));
+  const point = r => ['J','Q','K','A','Joker'].includes(r) ? 15 : Number(r);
+  const cardName = c => c.rank === 'Joker' ? 'Joker' : c.rank + c.suit;
+
+  function battle(a, d) {
+    if (a === 'Joker' && d === 'Joker') return 'tie';
+    if (a === 'Joker') return LOW.includes(d) ? 'lose' : 'win';
+    if (d === 'Joker') return LOW.includes(a) ? 'win' : 'lose';
+    if (a === '2' && d === 'A') return 'win';  // 2はAにだけ勝つ
+    if (a === 'A' && d === '2') return 'lose';
+    const x = kingStrength(a), y = kingStrength(d);
+    return x > y ? 'win' : x < y ? 'lose' : 'tie';
+  }
+
+  function makeDeck(rand) {
+    const d = [];
+    for (const s of SUITS) for (const r of RANKS) d.push({id: r + s, rank: r, suit: s, visible: false});
+    d.push({id:'Joker-1', rank:'Joker', suit:'★', visible:false}, {id:'Joker-2', rank:'Joker', suit:'★', visible:false});
+    for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+    return d;
+  }
+
+  function create(rand = Math.random) {
+    const deck = makeDeck(rand);
+    const player = () => ({king: null, soldiers: [null,null,null,null,null], hand: null, pending: deck.splice(0, 6)});
+    const players = [player(), player()];
+    /* 6枚すべてJokerにはならないので、王の候補は必ずある */
+    return {players, deck, discard: [], current: 0, first: null, firstReason: '', turn: 0, phase: 'setup',
+            winner: null, reason: '', score: null, logs: [], last: null, seq: 0, rand: null};
+  }
+
+  const log = (g, s) => { g.logs.unshift(s); if (g.logs.length > 80) g.logs.pop(); };
+  const toDiscard = (g, c, why) => { g.discard.push({...c, visible: true}); log(g, why); };
+  const hasEmpty = p => p.soldiers.includes(null);
+  const soldierCount = p => p.soldiers.filter(Boolean).length;
+
+  function finish(g, winner, reason) { g.phase = 'over'; g.winner = winner; g.reason = reason; log(g, reason); }
+
+  function startTurn(g) {
+    g.turn++;
+    const p = g.players[g.current];
+    if (!g.deck.length) {
+      g.score = g.players.map(q => [q.king, ...q.soldiers].filter(Boolean).reduce((n, c) => n + point(c.rank), 0));
+      const [a, b] = g.score;
+      if (a !== b) return finish(g, a < b ? 0 : 1, '山札切れ：場の合計点数が少ない方の勝ち');
+      const [x, y] = g.players.map(q => kingStrength(q.king.rank));
+      if (x !== y) return finish(g, x < y ? 0 : 1, '山札切れ：同点のため王が弱い方の勝ち');
+      return finish(g, -1, '山札切れ：合計点数も王の強さも同じ');
+    }
+    p.hand = g.deck.pop();
+    p.hand.visible = false;
+    g.phase = 'swap';
+    log(g, `${NAMES[g.current]}が1枚引いた`);
+  }
+  function endTurn(g) { g.current = 1 - g.current; startTurn(g); }
+
+  function chooseKing(g, me, index, rand) {
+    const p = g.players[me];
+    if (g.phase !== 'setup' || !p.pending) return false;
+    const card = p.pending[index];
+    if (!card || card.rank === 'Joker') return false;
+    p.king = card; card.visible = true;
+    const rest = p.pending.filter((_, i) => i !== index);
+    for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+    p.soldiers = rest;
+    p.pending = null;
+    if (g.players.every(q => q.king)) {
+      const [a, b] = g.players.map(q => kingStrength(q.king.rank));
+      g.first = a === b ? (rand() < .5 ? 0 : 1) : (a < b ? 0 : 1);
+      g.firstReason = a === b ? '王が同じ強さのため、ランダムで決定' : '王が弱い方が先攻';
+      g.current = g.first;
+      log(g, `${NAMES[g.first]}が先攻（${g.firstReason}）`);
+      startTurn(g);
+    }
+    return true;
+  }
+
+  function attack(g, target) {
+    const me = g.current, foe = 1 - me, atk = g.players[me], def = g.players[foe];
+    if (!['swap','attack','choice'].includes(g.phase) || !atk.hand) return false;
+    const isKing = target === 'king';
+    if (isKing && soldierCount(def) > 0) return false;
+    if (g.phase === 'choice' && g.turn === 1) return false; // 先攻の最初の番は追加攻撃なし
+    const d = isKing ? def.king : def.soldiers[target];
+    if (!d) return false;
+    const second = g.phase === 'choice';
+    const a = atk.hand;
+    a.visible = true; d.visible = true;
+    const result = battle(a.rank, d.rank);
+    const eight = a.rank === '8' || d.rank === '8';
+    log(g, `${NAMES[me]}が${cardName(a)}で${NAMES[foe]}の${isKing ? '王' : '兵士' + (target + 1)}（${cardName(d)}）を攻撃`);
+    g.last = {by: me, attacker: {...a}, defender: {...d}, target, result, eight, second};
+    const remove = why => {
+      if (isKing) def.king = null; else def.soldiers[target] = null;
+      toDiscard(g, d, why);
+    };
+    if (result !== 'lose') remove(`${NAMES[foe]}の${cardName(d)}を捨て札にした`);
+    if (result !== 'win' || second) { atk.hand = null; toDiscard(g, a, `${NAMES[me]}の${cardName(a)}を捨て札にした`); }
+    if (def.king && eight && (isKing || def.soldiers[target])) remove(`8の効果で${NAMES[foe]}の${cardName(d)}を捨て札にした`);
+    if (!def.king) { finish(g, me, `${NAMES[foe]}の王が捨て札になった`); return true; }
+    if (second || result !== 'win') endTurn(g);
+    else g.phase = 'choice';
+    return true;
+  }
+
+  /* action: {type:'king',index} / {type:'swap',slot} / {type:'attack',target} / {type:'place',slot} / {type:'discard'} */
+  function apply(g, me, action, rand = Math.random) {
+    if (!action || g.phase === 'over') return false;
+    if (action.type === 'king') { const ok = chooseKing(g, me, action.index, rand); if (ok) g.seq++; return ok; }
+    if (me !== g.current || g.phase === 'setup') return false;
+    const p = g.players[me];
+    const slot = action.slot;
+    const validSlot = Number.isInteger(slot) && slot >= 0 && slot < 5;
+    let ok = false;
+    if (action.type === 'swap') {
+      if (g.phase === 'swap' && validSlot && p.soldiers[slot] && p.hand) {
+        [p.soldiers[slot], p.hand] = [p.hand, p.soldiers[slot]];
+        g.phase = 'attack'; ok = true;
+        log(g, `${NAMES[me]}が兵士${slot + 1}と手札を交換した`);
+      }
+    } else if (action.type === 'attack') {
+      const t = action.target;
+      if (t === 'king' || (Number.isInteger(t) && t >= 0 && t < 5)) ok = attack(g, t);
+    } else if (action.type === 'place') {
+      if (p.hand && validSlot && !p.soldiers[slot]) {
+        const c = p.hand;
+        p.soldiers[slot] = c; p.hand = null; ok = true;
+        log(g, `${NAMES[me]}が兵士${slot + 1}に配置した（${c.visible ? '表向き：' + cardName(c) : '裏向き'}）`);
+        endTurn(g);
+      }
+    } else if (action.type === 'discard') {
+      if (p.hand && !hasEmpty(p)) {
+        const c = p.hand; p.hand = null; ok = true;
+        toDiscard(g, c, `${NAMES[me]}が手札の${cardName(c)}を捨て札にした`);
+        endTurn(g);
+      }
+    }
+    if (ok) g.seq++;
+    return ok;
+  }
+
+  /* 指定プレイヤーが見てよい情報だけを返す。相手の非公開カードの中身は含めない。 */
+  function view(g, me) {
+    const over = g.phase === 'over';
+    const mask = c => !c ? null : (c.visible || over) ? {...c} : {hidden: true};
+    const own = g.players[me], foe = g.players[1 - me];
+    const ready = g.phase !== 'setup';
+    return {me, current: g.current, phase: g.phase, turn: g.turn, first: g.first, firstReason: g.firstReason,
+      deck: g.deck.length, discard: g.discard.map(c => ({...c})), winner: g.winner, reason: g.reason, score: g.score,
+      logs: g.logs.slice(), last: g.last, seq: g.seq,
+      self: {king: own.king && {...own.king}, soldiers: own.soldiers.map(c => c && {...c}), hand: own.hand && {...own.hand},
+             pending: own.pending && own.pending.map(c => ({...c}))},
+      foe: {king: ready || over ? mask(foe.king) : null, chosen: !!foe.king,
+            soldiers: ready ? foe.soldiers.map(mask) : [null,null,null,null,null], hand: mask(foe.hand)}};
+  }
+
+  return {create, apply, view, battle, cardName, NAMES, kingStrength};
+})();
+if (typeof module !== 'undefined') module.exports = Engine;
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script id="ui">
+'use strict';
+(() => {
+  const {NAMES, cardName, kingStrength} = Engine;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const insideClaude = !!window.claude;
+
+  let mode = null;            // 'host' | 'guest'
+  let G = null;               // ルール状態（host のみ）
+  let V = null;               // 画面に出している視点
+  let sel = null;             // {area:'self'|'foe', key}
+  let peek = null;            // 中身を見ている自分の兵士
+  let waitingHandoff = false; // 手番の結果を見せてから端末を渡す
+  let net = null;
+
+  /* ---------- 共通部品 ---------- */
+  function dialog(html, solid) {
+    $('dialog').innerHTML = html;
+    $('overlay').classList.toggle('solid', !!solid);
+    $('overlay').classList.remove('hidden');
+  }
+  const closeDialog = () => $('overlay').classList.add('hidden');
+  const on = (id, fn) => { const e = $(id); if (e) e.onclick = fn; };
+
+  function cardInner(c) { return `<span class="rank">${esc(c.rank === 'Joker' ? 'JK' : c.rank)}</span><span class="suit">${esc(c.suit)}</span>`; }
+  const cardClass = c => 'slot face' + (c.suit === '♥' || c.suit === '♦' ? ' red' : '');
+  const cardHtml = c => `<div class="${cardClass(c)}">${cardInner(c)}</div>`;
+
+  /* ---------- 盤面の描画 ---------- */
+  function slotButton(card, area, key, own) {
+    const b = document.createElement('button');
+    const isKing = key === 'king';
+    const label = isKing ? '王' : '兵士' + (key + 1);
+    const faceDown = card && (card.hidden || (own && !card.visible && !isKing));
+    const peeking = own && faceDown && peek === key;
+    let cls, html, say;
+    if (!card) { cls = 'slot empty'; html = '空き'; say = '空き'; }
+    else if (faceDown && !peeking) { cls = 'slot back'; html = ''; say = '裏向き'; }
+    else { cls = cardClass(card) + (peeking ? ' peek' : ''); html = cardInner(card); say = cardName(card); }
+    if (isKing) cls += ' king';
+    if (sel && sel.area === area && sel.key === key) cls += ' sel';
+    else if (canTarget(area, key, card)) cls += ' target';
+    b.className = cls;
+    b.dataset.area = area; b.dataset.key = key;
+    b.setAttribute('aria-label', `${own ? '自分' : '相手'}の${label} ${say}`);
+    const mark = own && card && !isKing && !card.visible ? '<span class="mark">伏せ</span>' : '';
+    b.innerHTML = `<span class="tag">${label}</span>${html}${mark}`;
+    b.onclick = () => tap(area, key, card);
+    return b;
+  }
+
+  const myTurn = () => V && V.current === V.me && V.phase !== 'setup' && V.phase !== 'over' && !waitingHandoff;
+  const emptySlot = () => V.self.soldiers.includes(null);
+  const noSecond = () => V.phase === 'choice' && V.turn === 1;
+  function canTarget(area, key, card) {
+    if (!myTurn() || !V.self.hand) return false;
+    if (area === 'foe' && noSecond()) return false;
+    if (area === 'foe') return !!card && (key !== 'king' || V.foe.soldiers.every(c => !c));
+    return key !== 'king' && !card;
+  }
+
+  function tap(area, key, card) {
+    if (!V || V.phase === 'over') return;
+    if (area === 'self' && card && key !== 'king') peek = peek === key ? null : key;
+    else peek = null;
+    const same = sel && sel.area === area && sel.key === key;
+    const usable = myTurn() && (canTarget(area, key, card) || (area === 'self' && card && key !== 'king' && V.phase === 'swap'));
+    sel = !same && usable ? {area, key} : null;
+    render();
+  }
+
+  function render() {
+    if (!V) return;
+    const foeSeat = 1 - V.me;
+    const count = s => s.filter(Boolean).length;
+    $('counts').textContent = `山札 ${V.deck}`;
+    $('discardBtn').textContent = `捨て札 ${V.discard.length}`;
+    $('oppWho').innerHTML = `<span><b>${NAMES[foeSeat]}</b>（相手）兵士 ${count(V.foe.soldiers)}/5</span><span>手札 ${V.foe.hand ? (V.foe.hand.hidden ? '裏向き' : esc(cardName(V.foe.hand))) : 'なし'}</span>`;
+    $('meWho').innerHTML = `<span><b>${NAMES[V.me]}</b>（自分）兵士 ${count(V.self.soldiers)}/5</span><span>ターン ${V.turn || '-'}</span>`;
+
+    const fill = (el, order) => { el.textContent = ''; order.forEach(b => el.appendChild(b)); };
+    const f = V.foe.soldiers, s = V.self.soldiers;
+    const fb = (c, k) => slotButton(c, 'foe', k, false), sb = (c, k) => slotButton(c, 'self', k, true);
+    fill($('oppBoard'), [fb(f[3],3), fb(V.foe.king,'king'), fb(f[4],4), fb(f[0],0), fb(f[1],1), fb(f[2],2)]);
+    fill($('meBoard'),  [sb(s[0],0), sb(s[1],1), sb(s[2],2), sb(s[3],3), sb(V.self.king,'king'), sb(s[4],4)]);
+
+    const h = V.self.hand, handEl = $('hand');
+    if (h) { handEl.className = cardClass(h); handEl.innerHTML = cardInner(h) + `<span class="mark">${h.visible ? '公開' : '非公開'}</span>`; handEl.setAttribute('aria-label', '手札 ' + cardName(h)); }
+    else { handEl.className = 'slot empty'; handEl.textContent = '手札なし'; }
+    renderMsg(); renderActions();
+  }
+
+  function battleText(l) {
+    const who = l.by === V.me ? 'あなた' : '相手';
+    const res = {win:'攻撃成功', lose:'返り討ち', tie:'相打ち'}[l.result];
+    return `${who}の攻撃：${cardName(l.attacker)} → ${cardName(l.defender)}　<b>${res}${l.eight ? '＋8の効果' : ''}</b>`;
+  }
+
+  function renderMsg() {
+    let main = '', sub = '';
+    if (V.phase === 'setup') main = '王を選んでいます';
+    else if (V.phase === 'over') main = `<b>${V.winner < 0 ? '引き分け' : NAMES[V.winner] + 'の勝ち'}</b>`;
+    else if (waitingHandoff) main = '手番が終わりました';
+    else if (!myTurn()) main = '相手の番です';
+    else if (noSecond()) main = '先攻の最初の番は追加攻撃なし。手札を置きます';
+    else if (V.phase === 'choice') main = '<b>もう1回攻撃</b>するか、手札を置きます';
+    else if (V.phase === 'attack') main = '攻撃する相手を選ぶか、手札を置きます';
+    else main = '<b>あなたの番</b>：交換・攻撃・配置';
+    if (V.last) sub = battleText(V.last);
+    else if (V.logs[0]) sub = esc(V.logs[0]);
+    $('msg').innerHTML = `<div>${main}</div><small>${sub}</small>`;
+  }
+
+  function renderActions() {
+    const box = $('actions');
+    box.textContent = '';
+    const add = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; box.appendChild(b); };
+    const note = t => { const p = document.createElement('p'); p.textContent = t; box.appendChild(p); };
+    if (V.phase === 'over') { add('結果を見る', showResult, 'primary'); return; }
+    if (!myTurn()) { note('相手の操作を待っています。自分の兵士はタップで確認できます。'); return; }
+    if (sel && sel.area === 'foe') {
+      const label = V.phase === 'swap' ? '交換せずに攻撃する' : V.phase === 'choice' ? '追加攻撃（手札は捨て札に）' : '攻撃する';
+      add(label, () => act({type:'attack', target: sel.key}), 'danger');
+    } else if (sel && V.self.soldiers[sel.key]) {
+      add('この兵士と手札を交換', () => act({type:'swap', slot: sel.key}), 'primary');
+    } else if (sel) {
+      const label = V.phase === 'swap' ? '交換・攻撃せずに置く' : V.phase === 'choice' ? 'ここに置いて終了' : '攻撃せずに置く';
+      add(label, () => act({type:'place', slot: sel.key}), 'primary');
+    } else {
+      note(V.phase === 'swap' ? '自分の兵士＝交換／相手のカード＝攻撃／空き枠＝配置'
+        : noSecond() ? (emptySlot() ? '自分の空き枠をタップ' : '追加攻撃はできません')
+        : emptySlot() ? '相手のカードか、自分の空き枠をタップ' : '相手のカードをタップ、または捨てて終了');
+      if (!emptySlot()) add('手札を捨てて終了', confirmDiscard);
+      return;
+    }
+    add('やめる', () => { sel = null; peek = null; render(); });
+  }
+
+  function confirmDiscard() {
+    dialog(`<h2>手札を捨てますか？</h2><p>手札を捨て札にしてターンを終了します。</p><button class="primary" id="yes">捨てて終了</button><button id="no">戻る</button>`);
+    on('yes', () => { closeDialog(); act({type:'discard'}); });
+    on('no', closeDialog);
+  }
+
+  /* ---------- 操作の反映 ---------- */
+  function act(action) {
+    sel = null; peek = null;
+    if (mode === 'guest') { net.send({t:'act', a: action}); render(); return; }
+    if (!Engine.apply(G, 0, action)) { render(); return; }
+    sendGuest(); refresh();
+  }
+
+  function refresh() {  // host：新しい視点を表示
+    const prev = V;
+    if (mode === 'host') V = Engine.view(G, 0);
+    if (V.phase === 'setup') { render(); if (V.self.pending) { if (!choosing()) showKingChoice(); return; } return dialog('<h2>相手が王を選んでいます</h2><p>少し待ってください。</p>', true); }
+    sel = null;
+    const started = !prev || prev.phase === 'setup';
+    closeDialog(); render();
+    if (V.phase === 'over') showResult();
+    else if (started && V.turn === 1) showFirst(() => closeDialog());
+  }
+
+  /* ---------- 準備と結果 ---------- */
+  const choosing = () => !$('overlay').classList.contains('hidden') && !!$('ok'); // 王の選択画面を開いたまま
+  function showKingChoice() {
+    const cards = V.self.pending;
+    dialog(`<h2>${NAMES[V.me]}：王を選ぶ</h2><p>6枚から王を1枚。残り5枚は伏せた兵士になります。Jokerは王にできません。</p>
+      <div class="cards">${cards.map((c, i) => `<button class="${cardClass(c)}" data-i="${i}" ${c.rank === 'Joker' ? 'disabled' : ''}>${cardInner(c)}</button>`).join('')}</div>
+      <p id="picked">カードをタップしてください。</p><button class="primary" id="ok" disabled>このカードを王にする</button>`, true);
+    let pick = null;
+    $('dialog').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+      pick = Number(b.dataset.i);
+      $('dialog').querySelectorAll('[data-i]').forEach(x => x.classList.toggle('sel', x === b));
+      $('picked').textContent = cardName(cards[pick]) + ' を王にします。';
+      $('ok').disabled = false;
+    });
+    on('ok', () => { if (pick === null) return; $('ok').disabled = true; act({type:'king', index: pick}); });
+  }
+
+  function showFirst(next) {
+    const kings = [];
+    kings[V.me] = V.self.king; kings[1 - V.me] = V.foe.king;
+    dialog(`<h2>先攻は${NAMES[V.first]}</h2>${kings.map((k, i) => `<p>${NAMES[i]}の王：<b>${esc(cardName(k))}</b>（強さ ${kingStrength(k.rank)}）</p>`).join('')}
+      <p>${esc(V.firstReason)}</p><button class="primary" id="go">始める</button>`);
+    on('go', next);
+  }
+
+  function showResult() {
+    const score = V.score ? `<p>場の合計点数　A：${V.score[0]}点　B：${V.score[1]}点</p>` : '';
+    dialog(`<h2>${V.winner < 0 ? '引き分け' : NAMES[V.winner] + 'の勝ち'}</h2><p>${esc(V.reason)}</p>${score}
+      <button class="primary" id="again">もう一度遊ぶ</button><button id="look">盤面を見る</button><button id="top">タイトルへ</button>`);
+    on('again', () => {
+      if (mode === 'host') rematch();
+      else { net.send({t:'rematch'}); closeDialog(); }
+    });
+    on('look', closeDialog);
+    on('top', showTitle);
+  }
+
+  /* ---------- 2台で対戦（PeerJS / WebRTC） ---------- */
+  const PREFIX = 'rokumen6-';
+  const HOST_KEY = 'rokumen.online.host', GUEST_KEY = 'rokumen.online.guest', TOKEN_KEY = 'rokumen.online.token';
+  const PING = 3000, DEAD = 10000;
+  const newCode = () => Array.from({length: 6}, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
+  const onlineProblem = () => insideClaude ? 'Claude上のこの画面では通信できません。このHTMLファイルをWebに置いて開いてください。'
+    : typeof window.Peer !== 'function' ? '通信部品を読み込めませんでした。インターネット接続を確認して再読み込みしてください。' : '';
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const write = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const newPeer = id => new window.Peer(id, window.ROKUMEN_PEER || {});  // ROKUMEN_PEER：接続サーバーの差し替え用
+  const status = t => { $('link').textContent = t; };
+
+  function leaveNet() {
+    if (net) { const n = net; net = null; clearInterval(n.timer); clearTimeout(n.wait); try { n.peer.destroy(); } catch (e) {} }
+    status('');
+  }
+  function netError(text) {
+    leaveNet();
+    dialog(`<h2>接続できません</h2><p>${esc(text)}</p><button class="primary" id="top">タイトルへ</button>`, true);
+    on('top', showTitle);
+  }
+
+  /* ----- 部屋を作った側：ルール状態を持ち、端末に保存する ----- */
+  const saveHost = () => { if (net && mode === 'host' && G) write(HOST_KEY, {code: net.code, token: net.token, G}); };
+  function sendGuest() { saveHost(); net.send({t:'view', v: Engine.view(G, 1)}); }
+  function rematch() { G = Engine.create(); V = null; sendGuest(); refresh(); }
+
+  function hostGame(saved) {
+    leaveNet(); mode = 'host'; waitingHandoff = false; V = null;
+    G = saved ? saved.G : null;
+    const n = net = {code: saved ? saved.code : newCode(), token: saved ? saved.token : null, peer: null, conn: null, seen: 0, tries: 0,
+      send: m => { if (n.conn && n.conn.open) n.conn.send(m); }};
+    const url = location.href.split('#')[0] + '#room-' + n.code;
+    const waiting = () => {
+      dialog(`<h2>相手を待っています</h2><p>相手にこのURLかコードを伝えてください。</p><div class="code">${n.code}</div><p class="url">${esc(url)}</p>
+        <button class="primary" id="share">${navigator.share ? 'URLを送る' : 'URLをコピー'}</button><button id="top">やめる</button>`, true);
+      on('share', () => {
+        if (navigator.share) navigator.share({title: '6面戦争', url}).catch(() => {});
+        else if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => $('share') && ($('share').textContent = 'コピーしました'), () => {});
+      });
+      on('top', quitOnline);
+    };
+    dialog('<h2>部屋を準備しています…</h2><button id="top">やめる</button>', true); on('top', showTitle);
+
+    const open = () => {
+      const peer = n.peer = newPeer(PREFIX + n.code);
+      peer.on('open', () => {
+        if (net !== n) return;
+        n.tries = 0;
+        if (!G) return waiting();
+        saveHost(); if (!V) refresh();
+        status('相手を待っています');
+      });
+      peer.on('disconnected', () => setTimeout(() => { if (net === n && !peer.destroyed) peer.reconnect(); }, 1500));
+      peer.on('connection', conn => {
+        conn.on('data', m => {
+          if (net !== n || !m) return;
+          if (m.t === 'hello') {
+            if (n.token && n.token !== m.token) { conn.send({t:'full'}); return; }
+            n.token = m.token; n.conn = conn; n.seen = Date.now(); status('接続中');
+            const fresh = !G;
+            if (fresh) G = Engine.create();
+            sendGuest(); if (fresh || !V) refresh();
+            return;
+          }
+          if (conn !== n.conn) return;
+          n.seen = Date.now(); status('接続中');
+          if (m.t === 'ping') conn.send({t:'pong', seq: G.seq, phase: G.phase});
+          else if (m.t === 'sync') sendGuest();
+          else if (m.t === 'act') { const ok = Engine.apply(G, 1, m.a); sendGuest(); if (ok) refresh(); }
+          else if (m.t === 'rematch' && G.phase === 'over') rematch();
+        });
+      });
+      peer.on('error', e => {
+        if (net !== n) return;
+        // 再開直後は、前の接続がサーバーに残っていて同じIDを使えないことがある
+        if (e.type === 'unavailable-id' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' || e.type === 'socket-closed') {
+          if (++n.tries > 20) return netError('部屋を開けませんでした。少し待って「再開」してください。');
+          status('再接続中…'); clearTimeout(n.wait);
+          n.wait = setTimeout(() => { if (net !== n) return; try { peer.destroy(); } catch (x) {} open(); }, 3000);
+        }
+      });
+    };
+    n.resume = () => {
+      if (n.peer.disconnected && !n.peer.destroyed) n.peer.reconnect();
+      if (G) sendGuest();
+    };
+    n.timer = setInterval(() => { if (n.conn && Date.now() - n.seen > DEAD) status('相手の接続が切れています'); }, PING);
+    open();
+  }
+
+  /* ----- 部屋に入る側：届いた内容を表示し、操作を送る ----- */
+  function token() {
+    let t = read(TOKEN_KEY);
+    if (!t) { t = token.memo || newCode() + newCode(); token.memo = t; write(TOKEN_KEY, t); }
+    return t;
+  }
+  function joinGame(code) {
+    leaveNet(); mode = 'guest'; G = null; V = null; waitingHandoff = false;
+    const n = net = {code, peer: null, conn: null, seen: 0, tries: 0, lost: false,
+      send: m => { if (n.conn && n.conn.open) n.conn.send(m); else reconnect(); }};
+    dialog(`<h2>部屋 ${esc(code)} に接続中…</h2><button id="top">やめる</button>`, true); on('top', showTitle);
+
+    const onData = m => {
+      if (m.t === 'full') return netError('この部屋は別の端末と対戦中です。');
+      n.seen = Date.now(); n.tries = 0; status('接続中');
+      if (m.t === 'pong') { if (V && (V.seq !== m.seq || V.phase !== m.phase)) n.send({t:'sync'}); return; }
+      if (m.t !== 'view') return;
+      write(GUEST_KEY, {code});
+      const restored = n.lost; n.lost = false;
+      if (!restored && V && m.v.seq === V.seq && m.v.phase === V.phase && V.phase !== 'setup') return;
+      const prev = V; V = m.v;
+      if (V.phase === 'setup') {
+        render();
+        if (V.self.pending) { if (!choosing()) showKingChoice(); return; }
+        return dialog('<h2>相手が王を選んでいます</h2>', true);
+      }
+      sel = null; closeDialog(); render();
+      if (V.phase === 'over') showResult();
+      else if (V.turn === 1 && (!prev || prev.phase === 'setup')) showFirst(closeDialog);
+    };
+    const connect = () => {
+      if (net !== n || !n.peer || n.peer.destroyed || n.peer.disconnected) return;
+      if (n.conn) { try { n.conn.close(); } catch (e) {} }
+      const conn = n.peer.connect(PREFIX + code, {reliable: true});
+      n.conn = conn; n.seen = Date.now();
+      conn.on('open', () => { if (n.conn === conn) conn.send({t:'hello', token: token()}); });
+      conn.on('data', m => { if (net === n && n.conn === conn && m) onData(m); });
+      conn.on('close', () => { if (net === n && n.conn === conn) reconnect(); });
+    };
+    const open = () => {
+      const peer = n.peer = newPeer();
+      peer.on('open', () => { if (net === n && !(n.conn && n.conn.open)) connect(); });
+      peer.on('disconnected', () => setTimeout(() => { if (net === n && !peer.destroyed) peer.reconnect(); }, 1500));
+      peer.on('error', () => { if (net === n) reconnect(); });
+    };
+    function reconnect() {
+      if (net !== n || n.wait) return;
+      n.lost = true; status('再接続中…');
+      if (++n.tries > 40) return netError('相手につながりません。相手が画面を開いているか確認して、もう一度「戻る」を押してください。');
+      n.wait = setTimeout(() => {
+        n.wait = null; if (net !== n) return;
+        if (n.peer.destroyed) open(); else if (n.peer.disconnected) n.peer.reconnect(); else connect();
+      }, 3000);
+    }
+    n.resume = () => {
+      if (n.conn && n.conn.open) { n.seen = Date.now(); n.send({t:'sync'}); } else reconnect();
+    };
+    n.timer = setInterval(() => {
+      if (n.conn && n.conn.open) {
+        if (Date.now() - n.seen > DEAD) reconnect(); else n.conn.send({t:'ping'});
+      } else if (Date.now() - n.seen > DEAD) reconnect();
+    }, PING);
+    open();
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && net && net.resume) net.resume(); });
+
+  /* ---------- タイトル・メニュー ---------- */
+  function quitOnline() { write(mode === 'guest' ? GUEST_KEY : HOST_KEY, null); showTitle(); }
+  function showTitle() {
+    leaveNet(); mode = null; V = null; G = null;
+    const h = read(HOST_KEY), g = read(GUEST_KEY), problem = onlineProblem(), dis = problem ? 'disabled' : '';
+    dialog(`<h2>6面戦争　通信対戦版</h2><p>2台の端末で遊びます。</p><div class="stack">
+      ${h && h.G ? `<button class="primary" id="resumeHost" ${dis}>対戦を再開（部屋 ${esc(h.code)}）</button>` : ''}
+      ${g && g.code ? `<button class="primary" id="resumeGuest" ${dis}>部屋 ${esc(g.code)} に戻る</button>` : ''}
+      <button id="host" ${dis}>部屋を作る</button>
+      <button id="join" ${dis}>部屋に入る</button>
+      <button id="rules">ルール</button></div>${problem ? `<p>${esc(problem)}</p>` : ''}`, true);
+    on('resumeHost', () => hostGame(h));
+    on('resumeGuest', () => joinGame(g.code));
+    on('host', () => hostGame(null));
+    on('join', () => showJoin(''));
+    on('rules', () => showRules(showTitle));
+  }
+  function showJoin(code) {
+    dialog(`<h2>部屋に入る</h2><p>6文字の部屋コードを入力してください。</p><input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" aria-label="部屋コード" value="${esc(code)}">
+      <button class="primary" id="go">入る</button><button id="top">戻る</button>`, true);
+    on('go', () => { const c = $('code').value.trim().toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c)) joinGame(c); else $('code').focus(); });
+    on('top', showTitle);
+  }
+  function showRules(back) {
+    dialog(`<h2>ルール</h2>
+      <h3>目的</h3><p>相手の王を捨て札にすれば勝ち。兵士が残っている間は王を攻撃できません。</p>
+      <h3>自分の番</h3><ul><li>1枚引く（自動）</li><li>兵士1枚と手札を交換してもよい</li><li>相手のカードを攻撃してもよい</li><li>空き枠があれば手札を置く。なければ捨てる</li></ul>
+      <h3>戦闘</h3><ul><li>強さは A＞K＞Q＞J＞10＞…＞2。ただし2はAにだけ勝つ</li><li>同じ強さは相打ち</li><li>JokerはJ・Q・K・Aに勝ち、2～10に負ける。Joker同士は相打ち</li></ul>
+      <h3>8の効果</h3><p>8で攻撃した相手は必ず捨て札。攻撃された8も必ず捨て札。</p>
+      <h3>追加攻撃</h3><p>最初の攻撃に勝つと、もう1回攻撃できます。2回目の後、攻撃カードは捨て札になります。ただし、先攻の最初の番は追加攻撃できません。</p>
+      <h3>山札切れ</h3><p>場のカードの合計点が少ない方の勝ち（J・Q・K・A・Jokerは15点）。</p>
+      <button class="primary" id="back">閉じる</button>`);
+    on('back', back);
+  }
+
+  on('discardBtn', () => {
+    if (!V) return;
+    const back = $('overlay').classList.contains('hidden');
+    if (!back) return;
+    dialog(`<h2>捨て札（${V.discard.length}枚）</h2><div class="mini">${V.discard.slice().reverse().map(cardHtml).join('') || '<p>まだありません。</p>'}</div><button id="close">閉じる</button>`);
+    on('close', closeDialog);
+  });
+  on('menuBtn', () => {
+    if (!V || !$('overlay').classList.contains('hidden')) return;
+    dialog(`<h2>メニュー</h2><button id="rules">ルール</button><button id="logs">履歴</button><button id="title">中断してタイトルへ（再開できます）</button><button class="danger" id="quit">対戦を終了する</button><button class="primary" id="close">戻る</button>`);
+    const menu = () => { closeDialog(); $('menuBtn').click(); };
+    on('rules', () => showRules(menu));
+    on('logs', () => { dialog(`<h2>履歴</h2><ul>${V.logs.map(l => `<li>${esc(l)}</li>`).join('')}</ul><button id="back">戻る</button>`); on('back', menu); });
+    on('title', showTitle);
+    on('quit', quitOnline);
+    on('close', closeDialog);
+  });
+
+  function boot() {
+    const room = /^#room-([A-Za-z0-9]{6})$/.exec(location.hash);
+    if (room && !onlineProblem()) showJoin(room[1].toUpperCase()); else showTitle();
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
