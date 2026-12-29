@@ -39,7 +39,7 @@ try { s=JSON.parse(localStorage.getItem(KEY)); } catch(e) {}
 const hot=window.claude?.hot;
 const save=()=>{ try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){} };
 const statLine=t=>`HP <b>${t.hp}</b>　攻撃 <b>${t.atk}</b>　防御 <b>${t.def}</b>　演算 <b>${t.calc}</b>　ディレイ <b>${t.delay}</b>　速度 <b>${t.speed}</b>`;
-const partBody=p=>`<b>${p.name}</b> <span class="sub">${TYPE_NAMES[p.type]}・容量${p.cost}</span><div class="sub">${describe(p)}${p.rate?`／使用後ディレイ×${p.rate}`:''}</div>${p.req?`<div class="sub">条件: ${reqText(p.req)}</div>`:''}`;
+const partBody=p=>`<b>${p.name}</b> <span class="sub">${TYPE_NAMES[p.type]}・容量${p.cost}</span><div class="sub">${describe(p, s.active.map(i=>P[i]).find(x=>x.type==='conv'))}${p.rate?`／使用後ディレイ×${p.rate}`:''}</div>${p.req?`<div class="sub">条件: ${reqText(p.req)}</div>`:''}`;
 const btn=(a,label,extra='')=>`<button data-a="${a}" ${extra}>${label}</button>`;
 const hpBar=(name,hp,max,num)=>`<div class="card"><b>${name}</b> <span class="sub">${num?`HP ${Math.max(0,hp)} / ${max}`:''}</span><div class="bar"><i style="width:${Math.max(0,hp/max*100)}%"></i></div></div>`;
 
@@ -69,15 +69,17 @@ function header(){
 }
 function prep(){
   const hasAtk=s.active.some(id=>P[id].mult);
+  const foe=enemyOf(s), boss=AREAS[s.area].boss; save();
   let h=menu()+header()+`
-   <p class="row">${btn('start','戦闘開始','class="main"')}${hasAtk?'':'<span class="bad">攻撃できるコマンドがありません</span>'}</p>
+   <div class="card" style="margin-top:8px">次の相手: <b>${foe.name}</b> <span class="sub">防御 ${foe.def}　演算 ${foe.calc}</span>${isElite(s)?' <span class="bad">強敵（勝つと解除権も獲得）</span>':''}<div class="sub">区画ボス ${boss.name}: ${boss.info}</div></div>
+   <p class="row">${isElite(s)?btn('flee','強敵を避ける'):''}${btn('start','戦闘開始','class="main"')}${hasAtk?'':'<span class="bad">攻撃できるコマンドがありません</span>'}</p>
    <p class="bad" role="status">${msg}</p>
-   <p class="sub">スキルを押すと有効化します。戦闘を始めるまでは取り消せます。一度戦ったスキルを外すには解除権が必要です。</p>`;
+   <p class="sub">スキルを押すと有効化します。コマンドは戦闘前ならいつでも外せます。それ以外で一度戦ったスキルは、戦闘ごとに1つだけ無料で外せます（持ち越し不可）。2つ目からは解除権が必要です。<br>攻撃属性は防御で、演算属性は演算で軽減されます。</p>`;
   for(const [type,label] of Object.entries(TYPE_NAMES)){
     const ids=s.owned.filter(id=>P[id].type===type); if(!ids.length) continue;
     h+=`<h2>${label}</h2><div class="grid">`+ids.map(id=>{
       const on=s.active.includes(id);
-      const state=on?(s.fresh.includes(id)?'有効（取り消し可）':s.tickets?'有効（解除権1で外す）':'有効（固定）'):'';
+      const state=on?(s.fresh.includes(id)||P[id].type==='cmd'?'有効（取り消し可）':!s.freeId?'有効（無料で外せる）':s.tickets?'有効（解除権1で外す）':'有効（固定）'):'';
       return btn('part:'+id,partBody(P[id])+(state?`<div><b>${state}</b></div>`:''),on?'class="on" aria-pressed="true"':'aria-pressed="false"');
     }).join('')+'</div>';
   }
@@ -86,7 +88,7 @@ function prep(){
   return h;
 }
 const gauge=(name,hp,max,num,av)=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${name}</b><span class="sub">行動値 <b style="font-size:20px;color:var(--fg)">${Math.round(av)}</b></span></div>
-  <div class="sub">${num?`HP ${Math.max(0,hp)} / ${max}`:'&nbsp;'}</div><div class="bar"><i style="width:${Math.max(0,hp/max*100)}%"></i></div></div>`;
+  <div class="sub">${num?`HP ${Math.max(0,hp)} / ${max}`:`防御 ${b.e.def}　演算 ${b.e.calc}`}</div><div class="bar"><i style="width:${Math.max(0,hp/max*100)}%"></i></div></div>`;
 function battle(){
   const cmds=s.active.filter(id=>SKILLS[id].type==='cmd');
   const f=anim?anim.frame:{me:b.av.me,enemy:b.av.enemy,hp:b.hp,ehp:b.ehp,logLen:b.log.length};
@@ -94,7 +96,7 @@ function battle(){
    <div class="card log" id="log" style="margin:8px 0">${b.log.slice(0,f.logLen).map(x=>`<div>${x}</div>`).join('')}</div>`;
   if(anim) return h+'<p class="sub">画面をタップすると飛ばせます</p>';
   if(b.over) return h+btn('after',b.over==='win'?'先へ進む':'最初からやり直す','class="main"');
-  h+='<div class="grid">'+cmds.map(id=>btn('cmd:'+id,`<b>${SKILLS[id].name}</b> <span class="sub">次の行動値 ${nextValue(b,SKILLS[id])}</span><div class="sub">${describe(SKILLS[id])}${SKILLS[id].uses?`（残り${SKILLS[id].uses-(b.used[id]||0)}）`:''}</div>`,canUse(b,id)?'':'disabled')).join('')+'</div>';
+  h+='<div class="grid">'+cmds.map(id=>btn('cmd:'+id,`<b>${SKILLS[id].name}</b> <span class="sub">次の行動値 ${nextValue(b,SKILLS[id])}</span><div class="sub">${describe(SKILLS[id], s.active.map(i=>P[i]).find(x=>x.type==='conv'))}${SKILLS[id].uses?`（残り${SKILLS[id].uses-(b.used[id]||0)}）`:''}</div>`,canUse(b,id)?'':'disabled')).join('')+'</div>';
   return h+`<p>${btn('cmd:',`何もしない（次の行動値 ${nextValue(b,null)}）`)}</p>`;
 }
 // 行動値のカウントダウン（1区切り約0.5秒）
@@ -117,8 +119,7 @@ function play(){
 addEventListener('pointerdown',()=>{ if(anim){ anim=null; render(); skipped=Date.now(); } });
 let skipped=0;
 function reward(){
-  return menu()+header()+`<h2>報酬を1つ選ぶ</h2><div class="grid">${s.offer.map(id=>btn('take:'+id,partBody(P[id]))).join('')}
-   ${btn('take:','<b>解除権を1つ得る</b><div class="sub">スキルは入手せず、今のスキルを1つ外せる権利を得る</div>')}</div>`;
+  return menu()+header()+`<h2>報酬を1つ選ぶ</h2>${isBoss(s)||isElite(s)?'<p class="sub">解除権を1つ獲得しました。</p>':''}<div class="grid">${s.offer.map(id=>btn('take:'+id,partBody(P[id]))).join('')||btn('take:','<b>次へ</b>')}</div>`;
 }
 function clear(){
   return menu()+`<h2>全区画クリア</h2><div class="card">${s.run}周目で到達。最終構成: ${s.active.map(id=>P[id].name).join('、')}</div>
@@ -140,6 +141,7 @@ document.getElementById('app').addEventListener('click',ev=>{
   if(a!==arm) arm='';
   if(a==='part') msg=(s.active.includes(id)?deactivate(s,id):activate(s,id))||'';
   else if(a==='start'){ b=startBattle(s); }
+  else if(a==='flee') flee(s);
   else if(a==='cmd') act(s,b,id||null);
   else if(a==='after'){ finishBattle(s,b); b=null; }
   else if(a==='take') takeReward(s,id||null);
