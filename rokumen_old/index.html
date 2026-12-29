@@ -616,8 +616,10 @@ if (typeof module !== 'undefined') module.exports = Engine;
     dialog(`<h2>6面戦争</h2><p>王を守りながら、相手の王を討つ2人用カードゲーム。</p><div class="stack">
       ${d ? '<button class="primary" id="resume">続きから（1台で2人）</button>' : ''}
       <button class="${d ? '' : 'primary'}" id="local">1台で2人で遊ぶ</button>
-      // <button id="host" ${problem ? 'disabled' : ''}>2台で対戦：部屋を作る</button>
-      // <button id="join" ${problem ? 'disabled' : ''}>2台で対戦：部屋に入る</button>
+      <!--
+      <button id="host" ${problem ? 'disabled' : ''}>2台で対戦：部屋を作る</button>
+      <button id="join" ${problem ? 'disabled' : ''}>2台で対戦：部屋に入る</button>
+      -->
       <button id="rules">ルール</button></div>${problem ? `<p>${esc(problem)}</p>` : ''}`, true);
     on('resume', () => resume(d));
     on('local', startLocal);
