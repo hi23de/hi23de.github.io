@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ビルドバトル mock</title>
+<meta name="claude:search" content="スキルを有効化してビルドを組み、ボスラッシュを進むコマンドバトルの試作です。記憶容量の範囲でコマンドや能力値を選び、敗北すると容量は初期化され所持スキルは残ります。文字だけの画面で遊ぶローグライト風ゲームです。">
+<style>
+:root{--bg:#f6f6f3;--card:#fff;--fg:#1c1d20;--sub:#666a73;--line:#d9d9d4;--acc:#2f5fd0;--on:#e8eefc;--bad:#b83a3a}
+@media (prefers-color-scheme:dark){:root{--bg:#15161a;--card:#1f2127;--fg:#eceef2;--sub:#9da2ad;--line:#353841;--acc:#7ea2ff;--on:#27324d;--bad:#ff8080}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:18px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.sub{color:var(--sub);font-size:13px}.bad{color:var(--bad)}
+.grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;text-align:left}
+button:hover:not(:disabled){border-color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600;text-align:center}
+button.on{background:var(--on);border-color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.log{height:190px;overflow-y:auto;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>ビルドバトル mock</h1>
+<div id="app"></div>
+</main>
+<script src="data.js"></script>
+<script src="game.js"></script>
+<script>
+const KEY='buildbattle-mock-v2', OLD='buildbattle-mock-v1';
+const DEV=true; // 公開時は false にすると開発用ボタンが消える
+let view='', anim=null, copied='';
+let s, b=null, msg='', arm='';
+try { s=JSON.parse(localStorage.getItem(KEY)); } catch(e) {}
+const hot=window.claude?.hot;
+const save=()=>{ try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){} };
+const statLine=t=>`HP <b>${t.hp}</b>　攻撃 <b>${t.atk}</b>　防御 <b>${t.def}</b>　演算 <b>${t.calc}</b>　ディレイ <b>${t.delay}</b>　速度 <b>${t.speed}</b>`;
+const partBody=p=>`<b>${p.name}</b> <span class="sub">${TYPE_NAMES[p.type]}・容量${p.cost}</span><div class="sub">${describe(p)}${p.rate?`／使用後ディレイ×${p.rate}`:''}</div>${p.req?`<div class="sub">条件: ${reqText(p.req)}</div>`:''}`;
+const btn=(a,label,extra='')=>`<button data-a="${a}" ${extra}>${label}</button>`;
+const hpBar=(name,hp,max,num)=>`<div class="card"><b>${name}</b> <span class="sub">${num?`HP ${Math.max(0,hp)} / ${max}`:''}</span><div class="bar"><i style="width:${Math.max(0,hp/max*100)}%"></i></div></div>`;
+
+function battleDiff(){
+  const a=stats(s), c=battleStats(s), d=['atk','def','calc','hp','delay'].filter(k=>a[k]!==c[k]);
+  return d.length?`<div class="sub">戦闘中のみ: ${d.map(k=>`${STAT_NAMES[k]} <b>${c[k]}</b>`).join('　')}</div>`:'';
+}
+const names=ids=>ids.map(id=>SKILLS[id]?.name||id).join('、');
+function historyView(){
+  const list=[...(s.history||[])].reverse();
+  return `<p class="row">${btn('view','戻る')}${btn('copy','ログをコピー')}<span class="sub" role="status">${copied}</span></p>
+  <h2>戦闘の記録（新しい順・最大80件）</h2>${list.length?'':'<p class="sub">まだ記録がありません</p>'}`+list.map((r,i)=>`<details class="card" style="margin-bottom:8px"><summary>${r.run}周目 ${r.no}戦目　${r.enemy}　<b class="${r.win?'':'bad'}">${r.win?'勝ち':'負け'}</b></summary>
+  <div class="sub">使ったスキル: ${names(r.build)}<br>コマンド使用: ${Object.entries(r.used).map(([k,v])=>SKILLS[k].name+'×'+v).join('、')||'なし'}　残りHP ${r.hp}</div>
+  <div style="font-size:14px">${r.log.map(x=>`<div>${x}</div>`).join('')}</div></details>`).join('')
+  +(copied==='下の文字列を選んでコピーしてください'?`<textarea readonly rows="6" style="width:100%">${exportText()}</textarea>`:'');
+}
+const exportText=()=>JSON.stringify({ver:3,run:s.run,owned:s.owned,history:(s.history||[]).map(({log,...r})=>r)});
+function allView(){
+  return `<p>${btn('view','戻る')}</p><h2>全スキル（開発用・${Object.keys(SKILLS).length}個）</h2>`+Object.entries(TYPE_NAMES).map(([t,label])=>`<h2>${label}</h2><div class="grid">${Object.values(SKILLS).filter(p=>p.type===t).map(p=>`<div class="card">${partBody(p)}${s.owned.includes(p.id)?'<div class="sub">所持</div>':''}</div>`).join('')}</div>`).join('');
+}
+const menu=()=>`<p class="row">${btn('view:history','戦闘の記録')}${DEV?btn('view:all','全スキル（開発用）'):''}</p>`;
+function header(){
+  const used=capUsed(s), max=capMax(s);
+  return `<p class="sub">${s.run}周目　${AREAS[s.area].name} ${isBoss(s)?'ボス戦':(s.stage+1)+'戦目'}（全${totalFights}戦中 ${fightNo(s)+1}）</p>
+  <div class="card">記憶容量 <b>${used} / ${max}</b>（基礎${capBase(s)}）　解除権 <b>${s.tickets}</b>
+  <div class="bar"><i style="width:${Math.min(100,used/max*100)}%"></i></div><div>${statLine(stats(s))}</div>${battleDiff()}<div class="sub">ディレイは小さいほど早く手番が回る。速度＝${RULES.speedFrom}−ディレイ</div></div>`;
+}
+function prep(){
+  const hasAtk=s.active.some(id=>P[id].mult);
+  let h=menu()+header()+`
+   <p class="row">${btn('start','戦闘開始','class="main"')}${hasAtk?'':'<span class="bad">攻撃できるコマンドがありません</span>'}</p>
+   <p class="bad" role="status">${msg}</p>
+   <p class="sub">スキルを押すと有効化します。戦闘を始めるまでは取り消せます。一度戦ったスキルを外すには解除権が必要です。</p>`;
+  for(const [type,label] of Object.entries(TYPE_NAMES)){
+    const ids=s.owned.filter(id=>P[id].type===type); if(!ids.length) continue;
+    h+=`<h2>${label}</h2><div class="grid">`+ids.map(id=>{
+      const on=s.active.includes(id);
+      const state=on?(s.fresh.includes(id)?'有効（取り消し可）':s.tickets?'有効（解除権1で外す）':'有効（固定）'):'';
+      return btn('part:'+id,partBody(P[id])+(state?`<div><b>${state}</b></div>`:''),on?'class="on" aria-pressed="true"':'aria-pressed="false"');
+    }).join('')+'</div>';
+  }
+  h+=`<h2>その他</h2><div class="row">${btn('retire',arm==='retire'?'もう一度押すと最初から':'リタイア（最初からやり直す）')}${btn('wipe',arm==='wipe'?'もう一度押すと全消去':'全データを消す')}</div>
+   <p class="sub">敗北・リタイア: 容量と解除権は初期化。所持スキル、ボス初回撃破の永続ボーナスは残ります。HPは戦闘ごとに全回復します。</p>`;
+  return h;
+}
+const gauge=(name,hp,max,num,av)=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${name}</b><span class="sub">行動値 <b style="font-size:20px;color:var(--fg)">${Math.round(av)}</b></span></div>
+  <div class="sub">${num?`HP ${Math.max(0,hp)} / ${max}`:'&nbsp;'}</div><div class="bar"><i style="width:${Math.max(0,hp/max*100)}%"></i></div></div>`;
+function battle(){
+  const cmds=s.active.filter(id=>SKILLS[id].type==='cmd');
+  const f=anim?anim.frame:{me:b.av.me,enemy:b.av.enemy,hp:b.hp,ehp:b.ehp,logLen:b.log.length};
+  let h=header()+`<div class="grid" style="margin-top:8px">${gauge('こちら',f.hp,b.me.hp,true,f.me)}${gauge(b.e.name,f.ehp,b.e.hp,false,f.enemy)}</div>
+   <div class="card log" id="log" style="margin:8px 0">${b.log.slice(0,f.logLen).map(x=>`<div>${x}</div>`).join('')}</div>`;
+  if(anim) return h+'<p class="sub">画面をタップすると飛ばせます</p>';
+  if(b.over) return h+btn('after',b.over==='win'?'先へ進む':'最初からやり直す','class="main"');
+  h+='<div class="grid">'+cmds.map(id=>btn('cmd:'+id,`<b>${SKILLS[id].name}</b> <span class="sub">次の行動値 ${nextValue(b,SKILLS[id])}</span><div class="sub">${describe(SKILLS[id])}${SKILLS[id].uses?`（残り${SKILLS[id].uses-(b.used[id]||0)}）`:''}</div>`,canUse(b,id)?'':'disabled')).join('')+'</div>';
+  return h+`<p>${btn('cmd:',`何もしない（次の行動値 ${nextValue(b,null)}）`)}</p>`;
+}
+// 行動値のカウントダウン（1区切り約0.5秒）
+function play(){
+  const ticks=b.ticks; if(!ticks.length) return;
+  let i=0, start=null;
+  const me=anim={frame:{...ticks[0]}};
+  const step=now=>{
+    if(anim!==me) return;
+    start??=now;
+    const k=ticks[i], r=Math.min(1,(now-start)/500);
+    me.frame={...k,me:k.me-k.t*r,enemy:k.enemy-k.t*r};
+    if(r>=1){ i++; start=now; }
+    if(i>=ticks.length) anim=null;
+    render();
+    if(anim) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+addEventListener('pointerdown',()=>{ if(anim){ anim=null; render(); skipped=Date.now(); } });
+let skipped=0;
+function reward(){
+  return menu()+header()+`<h2>報酬を1つ選ぶ</h2><div class="grid">${s.offer.map(id=>btn('take:'+id,partBody(P[id]))).join('')}
+   ${btn('take:','<b>解除権を1つ得る</b><div class="sub">スキルは入手せず、今のスキルを1つ外せる権利を得る</div>')}</div>`;
+}
+function clear(){
+  return menu()+`<h2>全区画クリア</h2><div class="card">${s.run}周目で到達。最終構成: ${s.active.map(id=>P[id].name).join('、')}</div>
+  <p class="row">${btn('again','所持スキルを引き継いで次の周へ','class="main"')}${btn('wipe',arm==='wipe'?'もう一度押すと全消去':'全データを消す')}</p>`;
+}
+function render(){
+  document.getElementById('app').innerHTML = view==='history'?historyView():view==='all'?allView():b?battle():s.phase==='reward'?reward():s.phase==='clear'?clear():prep();
+  const l=document.getElementById('log'); if(l) l.scrollTop=l.scrollHeight;
+}
+document.getElementById('app').addEventListener('click',ev=>{
+  const el=ev.target.closest('button'); if(!el) return;
+  if(anim||Date.now()-skipped<300) return;
+  const [a,id]=el.dataset.a.split(':'); msg='';
+  if(a==='view'){ view=id||''; copied=''; render(); window.scrollTo(0,0); return; }
+  if(a==='copy'){
+    Promise.resolve().then(()=>navigator.clipboard.writeText(exportText())).then(()=>{copied='コピーしました';render();},()=>{copied='下の文字列を選んでコピーしてください';render();});
+    return;
+  }
+  if(a!==arm) arm='';
+  if(a==='part') msg=(s.active.includes(id)?deactivate(s,id):activate(s,id))||'';
+  else if(a==='start'){ b=startBattle(s); }
+  else if(a==='cmd') act(s,b,id||null);
+  else if(a==='after'){ finishBattle(s,b); b=null; }
+  else if(a==='take') takeReward(s,id||null);
+  else if(a==='again') restart(s);
+  else if(a==='retire'||a==='wipe'){ if(arm===a){ if(a==='wipe'){ s=newState(); try{localStorage.removeItem(OLD)}catch(e){} } else restart(s); arm=''; } else arm=a; }
+  // 決着した時点で結果を保存し、再読み込みでのやり直しを防ぐ
+  if(b&&b.over){ const done=JSON.parse(JSON.stringify(s)); finishBattle(done,b); try{localStorage.setItem(KEY,JSON.stringify(done))}catch(e){} }
+  else save();
+  if(b&&(a==='start'||a==='cmd')) play();
+  render();
+  if(a!=='part'&&a!=='cmd') window.scrollTo(0,0);
+});
+function boot(){
+  // 第2版の途中データは、容量が変わったので所持スキルを残して最初から
+  if(s?.owned && s.ver!==3){ restart(s); s.ver=3; s.history=[]; }
+  if(!s||!s.owned){
+    s=newState();
+    // 前の版の所持スキルを引き継ぐ
+    try{const o=JSON.parse(localStorage.getItem(OLD)); if(o?.owned){s.owned=[...new Set([...s.owned,...o.owned.filter(id=>P[id])])]; s.run=o.run+1;}}catch(e){}
+  }
+  render();
+}
+boot();
+</script>
+</body>
+</html>
