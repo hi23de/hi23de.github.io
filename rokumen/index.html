@@ -917,6 +917,11 @@
         const cardHtml = (c) =>
           `<div class="${cardClass(c)}">${cardInner(c)}</div>`;
 
+        /* 表示だけ「あなた」「相手」に置き換える（ルール側の記録はそのまま） */
+        const who = (i) => (i === V.me ? "あなた" : "相手");
+        const forMe = (text) =>
+          String(text).split(NAMES[V.me]).join("あなた").split(NAMES[1 - V.me]).join("相手");
+
         /* ---------- 盤面の描画 ---------- */
         function slotButton(card, area, key, own) {
           const b = document.createElement("button");
@@ -1129,7 +1134,7 @@
               discard(d);
               await wait(600);
             } else if (won && l.second) {
-              show("追加攻撃はここまで", middle, "追加攻撃に使った札も捨て札");
+              show("追加攻撃をしたため捨て札", middle, "追加攻撃に使った札も捨て札");
               await wait(900);
               discard(a);
               await wait(600);
@@ -1216,14 +1221,13 @@
 
         function draw() {
           $("hand").style.visibility = "";
-          const foeSeat = 1 - V.me;
           const count = (s) => s.filter(Boolean).length;
           $("counts").textContent = `山札 ${V.deck}`;
           $("discardBtn").textContent = `捨て札 ${V.discard.length}`;
           $("oppWho").innerHTML =
-            `<span><b>${NAMES[foeSeat]}</b>（相手）兵士 ${count(V.foe.soldiers)}/5</span><span>手札 ${V.foe.hand ? (V.foe.hand.hidden ? "裏向き" : esc(cardName(V.foe.hand))) : "なし"}</span>`;
+            `<span><b>相手</b>　兵士 ${count(V.foe.soldiers)}/5</span><span>手札 ${V.foe.hand ? (V.foe.hand.hidden ? "裏向き" : esc(cardName(V.foe.hand))) : "なし"}</span>`;
           $("meWho").innerHTML =
-            `<span><b>${NAMES[V.me]}</b>（自分）兵士 ${count(V.self.soldiers)}/5</span><span>ターン ${V.turn || "-"}</span>`;
+            `<span><b>あなた</b>　兵士 ${count(V.self.soldiers)}/5</span><span>ターン ${V.turn || "-"}</span>`;
 
           const fill = (el, order) => {
             el.textContent = "";
@@ -1281,7 +1285,7 @@
             sub = "";
           if (V.phase === "setup") main = "王を選んでいます";
           else if (V.phase === "over")
-            main = `<b>${V.winner < 0 ? "引き分け" : NAMES[V.winner] + "の勝ち"}</b>`;
+            main = `<b>${V.winner < 0 ? "引き分け" : who(V.winner) + "の勝ち"}</b>`;
           else if (waitingHandoff) main = "手番が終わりました";
           else if (!myTurn()) main = "相手の番です";
           else if (noSecond())
@@ -1292,7 +1296,7 @@
             main = "攻撃する相手を選ぶか、手札を置きます";
           else main = "<b>あなたの番</b>：交換・攻撃・配置";
           if (V.last) sub = battleText(V.last);
-          else if (V.logs[0]) sub = esc(V.logs[0]);
+          else if (V.logs[0]) sub = esc(forMe(V.logs[0]));
           $("msg").innerHTML = `<div>${main}</div><small>${sub}</small>`;
         }
 
@@ -1428,7 +1432,7 @@
         function showKingChoice() {
           const cards = V.self.pending;
           dialog(
-            `<h2>${NAMES[V.me]}：王を選ぶ</h2><p>6枚から王を1枚。残り5枚は伏せた兵士になります。Jokerは王にできません。</p>
+            `<h2>王を選ぶ</h2><p>6枚から王を1枚。残り5枚は伏せた兵士になります。Jokerは王にできません。</p>
       <div class="cards">${cards.map((c, i) => `<button class="${cardClass(c)}" data-i="${i}" ${c.rank === "Joker" ? "disabled" : ""}>${cardInner(c)}</button>`).join("")}</div>
       <p id="picked">カードをタップしてください。</p><button class="primary" id="ok" disabled>このカードを王にする</button>`,
             true,
@@ -1459,16 +1463,16 @@
           const kings = [];
           kings[V.me] = V.self.king;
           kings[1 - V.me] = V.foe.king;
-          dialog(`<h2>先攻は${NAMES[V.first]}</h2>${kings.map((k, i) => `<p>${NAMES[i]}の王：<b>${esc(cardName(k))}</b>（強さ ${kingStrength(k.rank)}）</p>`).join("")}
+          dialog(`<h2>先攻は${who(V.first)}</h2>${kings.map((k, i) => `<p>${who(i)}の王：<b>${esc(cardName(k))}</b>（強さ ${kingStrength(k.rank)}）</p>`).join("")}
       <p>${esc(V.firstReason)}</p><button class="primary" id="go">始める</button>`);
           on("go", next);
         }
 
         function showResult() {
           const score = V.score
-            ? `<p>場の合計点数　A：${V.score[0]}点　B：${V.score[1]}点</p>`
+            ? `<p>場の合計点数　あなた：${V.score[V.me]}点　相手：${V.score[1 - V.me]}点</p>`
             : "";
-          dialog(`<h2>${V.winner < 0 ? "引き分け" : NAMES[V.winner] + "の勝ち"}</h2><p>${esc(V.reason)}</p>${score}
+          dialog(`<h2>${V.winner < 0 ? "引き分け" : who(V.winner) + "の勝ち"}</h2><p>${esc(forMe(V.reason))}</p>${score}
       <button class="primary" id="again">もう一度遊ぶ</button><button id="look">盤面を見る</button><button id="top">タイトルへ</button>`);
           on("again", () => {
             if (mode === "host") rematch();
@@ -1703,7 +1707,6 @@
             conn: null,
             seen: 0,
             tries: 0,
-            lost: false,
             send: (m) => {
               if (n.conn && n.conn.open) n.conn.send(m);
               else reconnect();
@@ -1728,10 +1731,7 @@
             }
             if (m.t !== "view") return;
             write(GUEST_KEY, { code });
-            const restored = n.lost;
-            n.lost = false;
             if (
-              !restored &&
               V &&
               m.v.seq === V.seq &&
               m.v.phase === V.phase &&
@@ -1758,9 +1758,11 @@
           const connect = () => {
             if (net !== n || !n.peer || n.peer.destroyed || n.peer.disconnected)
               return;
-            if (n.conn) {
+            const old = n.conn;
+            n.conn = null; // 先に外す。close の通知で再接続を予約させない
+            if (old) {
               try {
-                n.conn.close();
+                old.close();
               } catch (e) {}
             }
             const conn = n.peer.connect(PREFIX + code, { reliable: true });
@@ -1787,12 +1789,14 @@
               }, 1500),
             );
             peer.on("error", () => {
-              if (net === n) reconnect();
+              if (net === n && !healthy()) reconnect();
             });
           };
+          function healthy() {
+            return !!(n.conn && n.conn.open && Date.now() - n.seen <= DEAD);
+          }
           function reconnect() {
             if (net !== n || n.wait) return;
-            n.lost = true;
             status("再接続中…");
             if (++n.tries > 40)
               return netError(
@@ -1803,6 +1807,7 @@
               if (net !== n) return;
               if (n.peer.destroyed) open();
               else if (n.peer.disconnected) n.peer.reconnect();
+              else if (healthy()) n.send({ t: "sync" });
               else connect();
             }, 3000);
           }
@@ -2046,12 +2051,16 @@
           on("howto", () => showHowto(menu));
           on("logs", () => {
             dialog(
-              `<h2>履歴</h2><ul>${V.logs.map((l) => `<li>${esc(l)}</li>`).join("")}</ul><button id="back">戻る</button>`,
+              `<h2>履歴</h2><ul>${V.logs.map((l) => `<li>${esc(forMe(l))}</li>`).join("")}</ul><button id="back">戻る</button>`,
             );
             on("back", menu);
           });
           on("title", showTitle);
-          on("quit", quitOnline);
+          on("quit", () => {
+            dialog(`<h2>対戦を終了しますか？</h2><p>この対戦は再開できなくなります。</p><button class="danger" id="yes">終了する</button><button class="primary" id="no">戻る</button>`);
+            on("yes", quitOnline);
+            on("no", menu);
+          });
           on("close", closeDialog);
         });
 
