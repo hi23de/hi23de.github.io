@@ -409,6 +409,61 @@
           grid-row: 3;
         }
       }
+      .guide {
+        outline: 4px solid #3ee08f !important;
+        outline-offset: 0;
+        animation: guide 0.9s ease-in-out infinite alternate;
+      }
+      @keyframes guide {
+        to { box-shadow: 0 0 18px 6px #3ee08f; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .guide { animation: none; }
+      }
+      .fx {
+        position: fixed;
+        z-index: 21;
+        margin: 0;
+        pointer-events: none;
+        box-shadow: 0 6px 18px #0009;
+        transition: left 0.4s, top 0.4s, width 0.4s, height 0.4s, opacity 0.4s, transform 0.18s, filter 0.3s;
+      }
+      .fx.big .rank { font-size: 44px; }
+      .fx.big .suit { font-size: 36px; }
+      .dim { position: fixed; inset: 0; z-index: 20; background: #070a16cc; }
+      .cap {
+        position: fixed;
+        z-index: 22;
+        left: 50%;
+        transform: translateX(-50%);
+        color: var(--text);
+        font-size: 14px;
+        white-space: nowrap;
+        background: var(--bg);
+        padding: 0 10px;
+        border-radius: 99px;
+      }
+      .fx.win { box-shadow: 0 0 0 4px var(--gold), 0 0 24px 6px var(--gold); }
+      .fx.lost { filter: grayscale(1) brightness(0.6); }
+      .badge {
+        position: fixed;
+        z-index: 22;
+        transform: translate(-50%, -50%);
+        background: var(--gold);
+        color: var(--ink);
+        font-size: 22px;
+        font-weight: 800;
+        padding: 6px 16px;
+        border-radius: 99px;
+        white-space: nowrap;
+        text-align: center;
+      }
+      #shield { position: fixed; inset: 0; z-index: 30; }
+      body.anim #overlay { visibility: hidden; }
+      body.anim .guide { animation: none; outline: none !important; }
+      @media (prefers-reduced-motion: reduce) {
+        .fx { transition: none; }
+      }
     </style>
   </head>
   <body>
@@ -706,7 +761,10 @@
               endTurn(g);
             }
           }
-          if (ok) g.seq++;
+          if (ok) {
+            g.seq++;
+            g.move = { type: action.type, by: me, slot };
+          }
           return ok;
         }
 
@@ -732,6 +790,7 @@
             score: g.score,
             logs: g.logs.slice(),
             last: g.last,
+            move: g.move,
             seq: g.seq,
             self: {
               king: own.king && { ...own.king },
@@ -919,6 +978,7 @@
 
         function tap(area, key, card) {
           if (!V || V.phase === "over") return;
+          if (mode === "tutorial" && !tutAllows(area, key)) return;
           if (area === "self" && card && key !== "king")
             peek = peek === key ? null : key;
           else peek = null;
@@ -934,8 +994,228 @@
           render();
         }
 
+        /* ---------- 動き：古い盤面の上でカードを動かしてから描き直す ---------- */
+        let shown = null, // 最後に画面へ反映した視点
+          busy = false,
+          skip = false;
+        const wait = (ms) =>
+          new Promise((done) => {
+            const start = Date.now();
+            const t = setInterval(() => {
+              if (skip || Date.now() - start >= ms) {
+                clearInterval(t);
+                done();
+              }
+            }, 30);
+          });
+
+        function ghost(card, rect) {
+          const e = document.createElement("div");
+          e.className = (card ? cardClass(card) : "slot back") + " fx";
+          e.innerHTML = card ? cardInner(card) : "";
+          document.body.appendChild(e);
+          move(e, rect);
+          return e;
+        }
+        function move(e, r) {
+          e.getBoundingClientRect(); // 移動前の位置を確定させる
+          Object.assign(e.style, {
+            left: r.left + "px",
+            top: r.top + "px",
+            width: r.width + "px",
+            height: r.height + "px",
+          });
+        }
+        const rectOf = (el) => el.getBoundingClientRect();
+        const slotEl = (mine, key) =>
+          document.querySelector(`#${mine ? "me" : "opp"}Board [data-key="${key}"]`);
+        /* 手札の位置。相手の手札は右上の表示から出し入れする */
+        function handRect(mine, size) {
+          if (mine) return rectOf($("hand"));
+          const r = rectOf($("oppWho"));
+          return { left: r.right - size.width / 2, top: r.top - size.height / 4, width: size.width / 2, height: size.height / 2 };
+        }
+        function toDiscardPile(e) {
+          const r = rectOf($("discardBtn"));
+          move(e, { left: r.left + r.width / 2 - 15, top: r.top, width: 30, height: 40 });
+          e.style.opacity = 0;
+        }
+        const say = (t) => {
+          $("msg").innerHTML = `<div>${t}</div><small>画面タップで早送り</small>`;
+        };
+
+        async function playAttack(l) {
+          const mine = l.by === V.me,
+            target = slotEl(!mine, l.target);
+          const t = rectOf(target),
+            home = handRect(mine, t);
+          say(mine ? "あなたの攻撃" : "<b>相手の攻撃</b>");
+          const d = ghost(target.classList.contains("back") ? null : l.defender, t);
+          const a = ghost(l.attacker, home);
+          target.style.visibility = "hidden";
+          if (mine) $("hand").style.visibility = "hidden";
+          // 中央に持ち上げて並べる。上が相手の札、下が自分の札
+          const w = Math.min(110, innerWidth * 0.3, innerHeight * 0.17),
+            h = w * 1.4,
+            gap = 76,
+            left = (innerWidth - w) / 2,
+            upper = { left, top: innerHeight / 2 - gap / 2 - h, width: w, height: h },
+            lower = { left, top: innerHeight / 2 + gap / 2, width: w, height: h };
+          const add = (cls, text, top) => {
+            const e = document.createElement("div");
+            e.className = cls;
+            e.textContent = text;
+            if (top !== undefined) e.style.top = top + "px";
+            document.body.appendChild(e);
+            return e;
+          };
+          add("dim", "");
+          a.classList.add("big");
+          d.classList.add("big");
+          move(a, mine ? lower : upper);
+          move(d, mine ? upper : lower);
+          add("cap", mine ? "相手の札" : "相手の札（攻撃）", upper.top - 26);
+          add("cap", mine ? "あなたの札（攻撃）" : "あなたの札", lower.top + h + 8);
+          await wait(700);
+          d.style.transform = "scaleX(0)";
+          await wait(200);
+          d.className = cardClass(l.defender) + " fx big";
+          d.innerHTML = cardInner(l.defender);
+          d.style.transform = "scaleX(1)";
+          await wait(450);
+          const attackerOut = l.result !== "win" || l.second,
+            defenderOut = l.result !== "lose" || l.eight;
+          // 勝敗は常に「勝った札」に出す。負けた札は灰色にする
+          const badge = add("badge", "");
+          const show = (text, top, note) => {
+            badge.textContent = text;
+            badge.style.left = "50%";
+            badge.style.top = top + "px";
+            say(note);
+          };
+          const names = `${esc(cardName(l.attacker))} 対 ${esc(cardName(l.defender))}`;
+          const middle = innerHeight / 2;
+          const discard = (e) => {
+            e.classList.remove("win");
+            e.classList.add("lost");
+            toDiscardPile(e);
+          };
+          if (l.result === "tie") {
+            a.classList.add("lost");
+            d.classList.add("lost");
+            show("相打ち", middle, `${names}　<b>相打ち</b>`);
+            await wait(1200);
+            discard(a);
+            discard(d);
+            await wait(600);
+          } else {
+            const won = l.result === "win",
+              winner = won ? a : d,
+              loser = won ? d : a,
+              onTop = won !== mine; // 上は相手の札
+            winner.classList.add("win");
+            loser.classList.add("lost");
+            const y = onTop ? upper.top + h : lower.top;
+            show("勝ち！", y, `${names}　<b>${esc(cardName(won ? l.attacker : l.defender))}の勝ち</b>`);
+            await wait(1200);
+            discard(loser);
+            await wait(600);
+            // 負けた札の後で、勝った札側が捨て札になる場合
+            if (!won && l.eight) {
+              d.classList.remove("win");
+              d.classList.add("lost");
+              show("8の効果", middle, `<b>8の効果</b>で${esc(cardName(l.defender))}も捨て札`);
+              await wait(900);
+              discard(d);
+              await wait(600);
+            } else if (won && l.second) {
+              show("追加攻撃はここまで", middle, "追加攻撃に使った札も捨て札");
+              await wait(900);
+              discard(a);
+              await wait(600);
+            }
+          }
+          document.querySelectorAll(".badge, .cap, .dim").forEach((e) => e.remove());
+          a.classList.remove("win");
+          d.classList.remove("win");
+          if (!attackerOut) {
+            a.classList.remove("big");
+            move(a, home);
+          }
+          if (!defenderOut) {
+            d.classList.remove("big");
+            move(d, t);
+          }
+          await wait(500);
+        }
+
+        async function playMove(m) {
+          const mine = m.by === V.me;
+          if (m.type === "discard") {
+            const size = rectOf($("meBoard").firstChild);
+            const card = V.discard[V.discard.length - 1];
+            const e = ghost(card, handRect(mine, size));
+            if (mine) $("hand").style.visibility = "hidden";
+            say(`${mine ? "あなた" : "相手"}が手札を捨てた`);
+            await wait(250);
+            toDiscardPile(e);
+            return wait(500);
+          }
+          const el = slotEl(mine, m.slot),
+            r = rectOf(el),
+            h = handRect(mine, r);
+          const side = mine ? V.self : V.foe;
+          const placed = side.soldiers[m.slot];
+          if (!placed) return;
+          const known = (c) => (c && !c.hidden ? c : null);
+          el.style.visibility = "hidden";
+          if (mine) $("hand").style.visibility = "hidden";
+          const incoming = ghost(known(placed), h);
+          move(incoming, r);
+          if (m.type === "swap") {
+            say(`${mine ? "あなた" : "相手"}が兵士と手札を交換`);
+            const outgoing = ghost(mine ? known(side.hand) : null, r);
+            move(outgoing, h);
+          } else say(`${mine ? "あなた" : "相手"}が兵士を配置`);
+          await wait(700);
+        }
+
+        function animation(prev, next) {
+          const step = next.seq - prev.seq;
+          if (prev.phase === "setup" || !(step > 0 && step <= 3)) return null;
+          if (next.last && JSON.stringify(next.last) !== JSON.stringify(prev.last))
+            return () => playAttack(next.last);
+          const m = next.move;
+          return m && ["swap", "place", "discard"].includes(m.type)
+            ? () => playMove(m)
+            : null;
+        }
+
         function render() {
-          if (!V) return;
+          if (!V || busy) return; // 再生中に届いた分は、終わってから反映する
+          const prev = shown;
+          shown = V;
+          const job = prev && animation(prev, V);
+          if (!job) return draw();
+          busy = true;
+          skip = false;
+          document.body.classList.add("anim");
+          const shield = document.createElement("div");
+          shield.id = "shield";
+          shield.onclick = () => (skip = true);
+          document.body.appendChild(shield);
+          job()
+            .catch((e) => console.error(e))
+            .then(() => {
+              document.querySelectorAll(".fx, .badge, .cap, .dim, #shield").forEach((e) => e.remove());
+              document.body.classList.remove("anim");
+              busy = false;
+              render();
+            });
+        }
+
+        function draw() {
+          $("hand").style.visibility = "";
           const foeSeat = 1 - V.me;
           const count = (s) => s.filter(Boolean).length;
           $("counts").textContent = `山札 ${V.deck}`;
@@ -984,13 +1264,15 @@
           }
           renderMsg();
           renderActions();
+          if (mode === "tutorial") tutDecorate();
         }
 
         function battleText(l) {
           const who = l.by === V.me ? "あなた" : "相手";
-          const res = { win: "攻撃成功", lose: "返り討ち", tie: "相打ち" }[
-            l.result
-          ];
+          const res =
+            l.result === "tie"
+              ? "相打ち"
+              : cardName(l.result === "win" ? l.attacker : l.defender) + "の勝ち";
           return `${who}の攻撃：${cardName(l.attacker)} → ${cardName(l.defender)}　<b>${res}${l.eight ? "＋8の効果" : ""}</b>`;
         }
 
@@ -1096,12 +1378,14 @@
             act({ type: "discard" });
           });
           on("no", closeDialog);
+          if (mode === "tutorial") $("yes").classList.add("guide");
         }
 
         /* ---------- 操作の反映 ---------- */
         function act(action) {
           sel = null;
           peek = null;
+          if (mode === "tutorial") return tutAct(action);
           if (mode === "guest") {
             net.send({ t: "act", a: action });
             render();
@@ -1540,6 +1824,128 @@
           if (!document.hidden && net && net.resume) net.resume();
         });
 
+        /* ---------- チュートリアル（台本どおりに進む1人用の対戦） ---------- */
+        let tut = null; // { steps, i }
+
+        const foeDo = (...actions) => () =>
+          actions.forEach((a) => Engine.apply(G, 1, a));
+        const TUTORIAL = [
+          { say: "目的は<b>相手の王を倒す</b>こと。王の弱い相手が先攻です。まず相手の番を見ましょう。", run: foeDo({ type: "attack", target: 3 }, { type: "discard" }), next: "相手の番を見る" },
+          { say: "相手のAに<b>Qが倒され</b>、枠が空きました。次はあなたの番です。", mark: '#meBoard [data-key="3"]' },
+          { say: "引いた札は5で弱め。<b>光っている兵士</b>をタップして中身を見て、交換しましょう。", do: { type: "swap", slot: 1 } },
+          { say: "手札が9になりました。<b>光っている相手の札</b>を攻撃します。", do: { type: "attack", target: 0 } },
+          { say: "勝ちました！もう1回攻撃もできますが、今回は<b>空き枠に置いて</b>守りを固めます。", do: { type: "place", slot: 3 } },
+          { say: "一度使った札は表向きになります。相手の番です。", run: foeDo({ type: "attack", target: 3 }), next: "相手の番を見る" },
+          { say: "あなたの9が相手の6に<b>勝ちました</b>。攻撃した側が負けることもあります。", mark: '#meBoard [data-key="3"]' },
+          { say: "<b>8の効果</b>：8で攻撃した相手は、強くても必ず倒せます。", do: { type: "attack", target: 2 } },
+          { say: "8は負けましたが、<b>8の効果</b>で相手のJも捨て札になりました。", run: foeDo({ type: "place", slot: 0 }), next: "相手の番を見る" },
+          { say: "ここで<b>少し時間を進めます</b>。相手の兵士は残り1枚になりました。", run: () => {
+              const foe = G.players[1];
+              foe.soldiers = [null, null, null, null, tut.last];
+              G.last = null;
+            } },
+          { say: "<b>2はAにだけ勝てます</b>。最後の兵士はAのようです。2で攻撃しましょう。", do: { type: "attack", target: 4 } },
+          { say: "倒しました！2で王のJは倒せず、空き枠もないので、<b>手札を捨てて終了</b>します。", do: { type: "discard" } },
+          { say: "相手の兵士がいないので、次は王を狙えます。相手の番です。", run: foeDo({ type: "attack", target: 2 }), next: "相手の番を見る" },
+          { say: "<b>Joker</b>はJ・Q・K・Aに勝ちます（2〜10には負け）。<b>相手の王</b>を攻撃！", do: { type: "attack", target: "king" } },
+          { say: "<b>勝利！</b>これで基本は完了です。細かいルールはタイトルの「ルール」で確認できます。" },
+        ];
+
+        function startTutorial() {
+          leaveNet();
+          mode = "tutorial";
+          shown = null;
+          waitingHandoff = false;
+          sel = peek = null;
+          G = Engine.create();
+          const all = [...G.deck, ...G.players[0].pending, ...G.players[1].pending];
+          const take = (id) => all.splice(all.findIndex((c) => c.id === id), 1)[0];
+          const set = (ids) => ids.split(" ").map(take);
+          G.players[0].pending = set("K♠ 4♥ 9♣ 6♦ Q♥ 3♠");
+          G.players[1].pending = set("J♦ 7♠ 5♣ J♠ 2♣ 10♠");
+          const draws = set("A♣ 5♠ 6♣ 8♥ 4♠ 2♠ 3♣ Joker-1");
+          const last = take("A♦");
+          G.deck = [...all, ...draws.reverse()]; // 末尾から引く
+          tut = { i: 0, last };
+          V = Engine.view(G, 0);
+          render();
+          dialog(
+            `<h2>王を選ぶ</h2><p>6枚から王を1枚選び、残りは伏せた兵士になります。今回は<b>K</b>を選びましょう。</p><div class="cards">${V.self.pending.map((c, i) => `<button class="${cardClass(c)}${i ? "" : " guide"}" ${i ? "disabled" : 'id="pickKing"'}>${cardInner(c)}</button>`).join("")}</div><button id="top">やめる</button>`,
+            true,
+          );
+          on("top", showTitle);
+          on("pickKing", () => {
+            const keep = () => 0.999; // 兵士の並びを固定する
+            Engine.apply(G, 0, { type: "king", index: 0 }, keep);
+            Engine.apply(G, 1, { type: "king", index: 0 }, keep);
+            closeDialog();
+            tutShow();
+          });
+        }
+
+        function tutShow() {
+          V = Engine.view(G, 0);
+          render();
+        }
+
+        function tutAllows(area, key) {
+          const d = TUTORIAL[tut.i].do;
+          if (!d) return false;
+          if (d.type === "attack") return area === "foe" && key === d.target;
+          return area === "self" && key === d.slot;
+        }
+
+        function tutAct(action) {
+          const d = TUTORIAL[tut.i].do;
+          if (
+            !d ||
+            action.type !== d.type ||
+            action.slot !== d.slot ||
+            action.target !== d.target ||
+            !Engine.apply(G, 0, action)
+          )
+            return tutShow();
+          tut.i++;
+          tutShow();
+        }
+
+        const glow = (q) => {
+          const e = document.querySelector(q);
+          if (e) e.classList.add("guide");
+        };
+
+        function tutDecorate() {
+          const s = TUTORIAL[tut.i],
+            d = s.do,
+            box = $("actions");
+          $("msg").innerHTML = `<div>${s.say}</div><small>チュートリアル ${tut.i + 1}/${TUTORIAL.length}</small>`;
+          if (s.mark) glow(s.mark);
+          if (d) {
+            const buttons = box.querySelectorAll("button");
+            if (d.type === "discard") return buttons[0].classList.add("guide");
+            if (sel) {
+              buttons[0].classList.add("guide");
+              if (buttons[1]) buttons[1].disabled = true;
+            } else {
+              buttons.forEach((b) => (b.disabled = true));
+              glow(
+                d.type === "attack"
+                  ? `#oppBoard [data-key="${d.target}"]`
+                  : `#meBoard [data-key="${d.slot}"]`,
+              );
+            }
+            return;
+          }
+          const end = tut.i === TUTORIAL.length - 1;
+          box.innerHTML = `<button class="primary guide">${end ? "タイトルへ" : s.next || "次へ"}</button>`;
+          box.firstChild.onclick = () => {
+            if (end) return showTitle();
+            if (s.run) s.run();
+            tut.i++;
+            tutShow();
+          };
+        }
+
         /* ---------- タイトル・メニュー ---------- */
         function quitOnline() {
           write(mode === "guest" ? GUEST_KEY : HOST_KEY, null);
@@ -1550,6 +1956,7 @@
           mode = null;
           V = null;
           G = null;
+          shown = null;
           const h = read(HOST_KEY),
             g = read(GUEST_KEY),
             problem = onlineProblem(),
@@ -1558,6 +1965,7 @@
             `<h2>6面戦争　通信対戦版</h2><p>2台の端末で遊びます。</p><div class="stack">
       ${h && h.G ? `<button class="primary" id="resumeHost" ${dis}>対戦を再開（部屋 ${esc(h.code)}）</button>` : ""}
       ${g && g.code ? `<button class="primary" id="resumeGuest" ${dis}>部屋 ${esc(g.code)} に戻る</button>` : ""}
+      <button id="tutorial">チュートリアル（1人で体験）</button>
       <button id="host" ${dis}>部屋を作る</button>
       <button id="join" ${dis}>部屋に入る</button>
       <button id="howto">遊び方</button>
@@ -1566,6 +1974,7 @@
           );
           on("resumeHost", () => hostGame(h));
           on("resumeGuest", () => joinGame(g.code));
+          on("tutorial", startTutorial);
           on("host", () => hostGame(null));
           on("join", () => showJoin(""));
           on("rules", () => showRules(showTitle));
@@ -1620,6 +2029,12 @@
         });
         on("menuBtn", () => {
           if (!V || !$("overlay").classList.contains("hidden")) return;
+          if (mode === "tutorial") {
+            dialog(`<h2>メニュー</h2><button id="title">チュートリアルを終了</button><button class="primary" id="close">戻る</button>`);
+            on("title", showTitle);
+            on("close", closeDialog);
+            return;
+          }
           dialog(
             `<h2>メニュー</h2><button id="howto">遊び方</button><button id="rules">ルール</button><button id="logs">履歴</button><button id="title">中断してタイトルへ（再開できます）</button><button class="danger" id="quit">対戦を終了する</button><button class="primary" id="close">戻る</button>`,
           );
